@@ -120,6 +120,7 @@ stateDiagram-v2
     PAID --> APPROVED: automatic approval
     APPROVED --> SUBMITTED: MintSubmitted
     APPROVED --> FAILED: MintFailed
+    APPROVED --> COMPLETED: MintConfirmed (MintSubmitted lost)
     SUBMITTED --> COMPLETED: MintConfirmed
     SUBMITTED --> FAILED: MintFailed
     COMPLETED --> [*]

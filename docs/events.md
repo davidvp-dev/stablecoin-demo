@@ -73,11 +73,21 @@ Payload field types: addresses are EIP-55 checksum strings, `amountCents` and `b
 | Event | Mint order transition | Redeem order transition |
 |---|---|---|
 | `MintSubmitted` | `APPROVED → SUBMITTED` (stores `txHash`) | — |
-| `MintConfirmed` | `SUBMITTED → COMPLETED` (+ ledger entry) | — |
-| `MintFailed` | `APPROVED/SUBMITTED → FAILED` (stores reason) | — |
+| `MintConfirmed` | `SUBMITTED → COMPLETED` (+ ledger entry), also `APPROVED → COMPLETED` when `MintSubmitted` was lost | — |
+| `MintFailed` | `APPROVED/SUBMITTED → FAILED` (stores reason, and `txHash` if any) | — |
 | `RedeemConfirmed` | — | `CREATED → TOKENS_BURNED` if holder and amount match, otherwise `→ UNDER_REVIEW`; `EXPIRED → UNDER_REVIEW` |
 
 Any other transition is rejected and stored with `applied = false` (RF-CORE-22).
+
+How core-api consumes `chain-events.v1` (group `core-api`):
+
+- **Idempotency:** the `eventId` is inserted into `processed_events` in the same database transaction as the order change and the ledger entry. If it is already there, the event is skipped. A crash before the commit leaves neither, and Kafka redelivers the event.
+- **Order of arrival:** chain-service publishes `MintSubmitted` and `MintConfirmed` from different threads, so `MintConfirmed` can arrive first, and a redelivered `MintApproved` republishes `MintSubmitted` for an order that is already `COMPLETED`. Those late events are rejected transitions (`applied = false`), not errors.
+- **`MintConfirmed` must match the order:** `payload.wallet` and `payload.amountCents` must equal the order's. If they don't (or `amountCents` is `null`), the order is not completed, no ledger entry is written, and the attempt is stored with `applied = false` and cause `MintConfirmedMismatch` for manual review.
+- **`orderId: null`, or an order id that doesn't exist in core-api:** no order to change. The event is logged as an error for reconciliation and marked as processed.
+- **Ledger:** one row per completed mint in `ledger_entries`, debit `BANK_RESERVE`, credit `EURD_CIRCULATION`, for the order's `amountCents`.
+- **Unknown `eventType` or `version`:** logged and skipped, not marked as processed. `RedeemConfirmed` is skipped this way until the redeem flow exists in core-api (V1 Day 5).
+- **Infrastructure errors** (database down): the listener retries the same event until it succeeds; the offset is not committed before.
 
 ## Conversion rules (RF-CHAIN-02)
 
