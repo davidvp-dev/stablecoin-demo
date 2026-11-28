@@ -122,7 +122,7 @@ public class MintService {
 
 		// 7. INSERT the initial row in order_state_transitions:
 		mintOrdersRepository.insertMintOrderStateTransition(orderId,
-				null, MintOrderStatus.CREATED.getValue(), "CreateMintOrder", true);
+				null, MintOrderStatus.CREATED.getValue(), "CreateMintOrder", null, true);
 
 		// 8. Map to MintOrder. insertMintOrder already copied id, status and created_at
 		// into mintOrderData. created = true, so the controller answers 201.

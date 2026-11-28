@@ -72,6 +72,25 @@ public class PostgresMintOrdersRepository {
     }
 
     /**
+     * Finds the mint order and locks its row until the transaction ends
+     * (SELECT ... FOR UPDATE). Must run inside a transaction.
+     */
+    public Optional<MintOrderData> findMintOrderByIdForUpdate(UUID id) {
+        return jdbc.sql(Constants.SELECT_MINT_ORDER_BY_ID_FOR_UPDATE_QUERY)
+                .param("id", id)
+                .query((rs, rowNum) -> mapMintOrder(rs))
+                .optional();
+    }
+
+    /** Stores the mint transaction hash (lower-case 0x hex) unless the order already has one. */
+    public void updateMintOrderTxHash(UUID orderId, String txHash) {
+        jdbc.sql(Constants.UPDATE_MINT_ORDER_TX_HASH_QUERY)
+                .param("id", orderId)
+                .param("txHash", txHash)
+                .update();
+    }
+
+    /**
      * Finds the mint order with this SEPA reference and locks its row until the
      * transaction ends (SELECT ... FOR UPDATE). Must run inside a transaction.
      */
@@ -112,13 +131,14 @@ public class PostgresMintOrdersRepository {
      * traceability (RF-CORE-22) without it being part of the order's history.
      */
     public void insertMintOrderStateTransition(UUID orderId, String fromStatus, String toStatus, String cause,
-            boolean applied) {
+            UUID eventId, boolean applied) {
         jdbc.sql(Constants.INSERT_MINT_ORDER_STATE_TRANSITION_QUERY)
                 .param("orderId", orderId)
                 .param("orderType", ORDER_TYPE)
                 .param("fromStatus", fromStatus)
                 .param("toStatus", toStatus)
                 .param("cause", cause)
+                .param("eventId", eventId)
                 .param("applied", applied)
                 .update();
     }

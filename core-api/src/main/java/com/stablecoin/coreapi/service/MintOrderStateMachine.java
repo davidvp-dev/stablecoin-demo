@@ -11,6 +11,7 @@ import static com.stablecoin.coreapi.generated.model.MintOrderStatus.SUBMITTED;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,12 +64,22 @@ public class MintOrderStateMachine {
 	 *         applied = false and the order is left as it was
 	 */
 	public boolean transition(MintOrderData order, MintOrderStatus to, String cause, String failureReason) {
+		return transition(order, to, cause, failureReason, null);
+	}
+
+	/**
+	 * Same as {@link #transition(MintOrderData, MintOrderStatus, String, String)}
+	 * for a change caused by a Kafka event: its eventId is stored with the
+	 * transition (order_state_transitions.event_id).
+	 */
+	public boolean transition(MintOrderData order, MintOrderStatus to, String cause, String failureReason,
+			UUID eventId) {
 		MintOrderStatus from = order.getStatus();
 		boolean applied = isAllowed(from, to)
 				&& mintOrdersRepository.updateMintOrderStatus(order.getId(), from, to, failureReason);
 
 		mintOrdersRepository.insertMintOrderStateTransition(order.getId(), from.getValue(), to.getValue(), cause,
-				applied);
+				eventId, applied);
 
 		if (applied) {
 			order.setStatus(to);
@@ -76,5 +87,16 @@ public class MintOrderStateMachine {
 			log.warn("Rejected transition of mint order {}: {} -> {} ({})", order.getId(), from, to, cause);
 		}
 		return applied;
+	}
+
+	/**
+	 * Records a change that is refused for a reason other than the diagram (for
+	 * example, a MintConfirmed whose amount doesn't match the order). The order
+	 * is left as it is; the attempt is kept with applied = false (RF-CORE-22).
+	 */
+	public void reject(MintOrderData order, MintOrderStatus to, String cause, UUID eventId) {
+		mintOrdersRepository.insertMintOrderStateTransition(order.getId(), order.getStatus().getValue(),
+				to.getValue(), cause, eventId, false);
+		log.warn("Rejected transition of mint order {}: {} -> {} ({})", order.getId(), order.getStatus(), to, cause);
 	}
 }

@@ -131,9 +131,51 @@ public final class Constants {
 			WHERE id = :id AND status = :fromStatus
 			""";
 
+	/** event_id is the Kafka eventId when the cause is an event, null otherwise. */
 	public static final String INSERT_MINT_ORDER_STATE_TRANSITION_QUERY = """
-			INSERT INTO order_state_transitions (order_id, order_type, from_status, to_status, cause, applied)
-			VALUES (:orderId, :orderType, :fromStatus, :toStatus, :cause, :applied)
+			INSERT INTO order_state_transitions (order_id, order_type, from_status, to_status, cause, event_id, applied)
+			VALUES (:orderId, :orderType, :fromStatus, :toStatus, :cause, :eventId, :applied)
+			""";
+
+	/**
+	 * Locks the order until the transaction ends, so an event from
+	 * chain-events.v1 and the expiry job or another event never change it at
+	 * the same time.
+	 */
+	public static final String SELECT_MINT_ORDER_BY_ID_FOR_UPDATE_QUERY = """
+			SELECT id, wallet_address, amount_cents, sepa_reference, status, idempotency_key,
+			       request_hash, tx_hash, failure_reason, created_at, updated_at, expires_at
+			FROM mint_orders
+			WHERE id = :id
+			FOR UPDATE
+			""";
+
+	/** Stores the mint transaction hash; an existing one is kept (first hash wins). */
+	public static final String UPDATE_MINT_ORDER_TX_HASH_QUERY = """
+			UPDATE mint_orders
+			SET tx_hash = COALESCE(tx_hash, :txHash), updated_at = now()
+			WHERE id = :id
+			""";
+
+	/**
+	 * Marks a Kafka event as processed. No row returned means it was already
+	 * there: a redelivery, which the consumer skips (RF-CORE-21). It runs in the
+	 * same transaction as the change the event causes.
+	 */
+	public static final String INSERT_PROCESSED_EVENT_QUERY = """
+			INSERT INTO processed_events (event_id, event_type)
+			VALUES (:eventId, :eventType)
+			ON CONFLICT (event_id) DO NOTHING
+			""";
+
+	/**
+	 * Double entry of a completed mint (RF-CORE-16): the euros received in the
+	 * bank reserve now back tokens in circulation. mint_order_id is UNIQUE, so a
+	 * mint can never be booked twice.
+	 */
+	public static final String INSERT_MINT_LEDGER_ENTRY_QUERY = """
+			INSERT INTO ledger_entries (mint_order_id, debit_account, credit_account, amount_cents)
+			VALUES (:mintOrderId, 'BANK_RESERVE', 'EURD_CIRCULATION', :amountCents)
 			""";
 
 	public static final String INSERT_BANK_TRANSFER_QUERY = """
@@ -189,7 +231,7 @@ public final class Constants {
 	/** Kafka topic for the events core-api produces about mint orders. */
 	public static final String MINT_ORDERS_TOPIC = "mint-orders.v1";
 
-	/** Kafka topic for the events chain-service produces (consumed on Day 4). */
+	/** Kafka topic for the events chain-service produces, consumed by ChainEventsListener. */
 	public static final String CHAIN_EVENTS_TOPIC = "chain-events.v1";
 
 	/**
