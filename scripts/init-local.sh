@@ -59,6 +59,8 @@ stop_services() {
       ok "$svc was not running from this script"
     fi
     rm -f "$pidfile"
+    # Safety net: any java still running this script's jar (e.g. from an older pid file)
+    pkill -f -- "-jar $LOCAL/run/$svc.jar" 2>/dev/null && ok "$svc: leftover jar process stopped" || true
   done
   rm -f "$LOCAL/pids/network"
 }
@@ -188,8 +190,10 @@ for svc in "${SERVICES[@]}"; do
 
   info "Starting $svc on port $port (profile: ${PROFILE:-default})"
   # cwd = module folder, so spring.config.import finds ../.env
-  (cd "$svc" && SPRING_PROFILES_ACTIVE="$PROFILE" nohup java -jar "$LOCAL/run/$svc.jar" \
-     > "$LOCAL/logs/$svc.log" 2>&1 & echo $! > "$LOCAL/pids/$svc.pid")
+  # (`cd x && java &` would background the whole list, and $! would be a subshell, not java)
+  (cd "$svc" || exit 1
+   SPRING_PROFILES_ACTIVE="$PROFILE" nohup java -jar "$LOCAL/run/$svc.jar" > "$LOCAL/logs/$svc.log" 2>&1 &
+   echo $! > "$LOCAL/pids/$svc.pid")
   if ! wait_for "$svc UP" 120 sh -c "curl -sf '$(health_of "$svc")' | grep -q '\"UP\"'"; then
     fail "$svc didn't come UP in 120 s: tail -50 .local/logs/$svc.log"
   fi
