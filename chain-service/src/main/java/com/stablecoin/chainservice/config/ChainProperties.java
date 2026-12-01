@@ -16,7 +16,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param minterPrivateKey  key of the account holding MINTER_ROLE
  * @param confirmations     blocks a contract event must be buried under before
  *                          it is published (1 on Anvil, 2-3 on Sepolia)
- * @param gas               fee caps and gas limit for the transactions sent
+ * @param gas               fee caps and gas limit rules for the transactions sent
  */
 @ConfigurationProperties(prefix = "app.chain")
 public record ChainProperties(
@@ -30,7 +30,12 @@ public record ChainProperties(
 	/**
 	 * EIP-1559 fees. maxFeePerGas is a cap, not a price: the transaction pays the
 	 * block's base fee plus the priority fee, up to the cap.
+	 *
+	 * @param gasLimitMarginPercent added to the node's eth_estimateGas for each mint
+	 * @param maxGasLimit           upper bound of a mint's gas limit; a mint whose
+	 *                              estimate is above it isn't sent
 	 */
-	public record Gas(BigInteger maxFeePerGasWei, BigInteger maxPriorityFeePerGasWei, BigInteger gasLimit) {
+	public record Gas(BigInteger maxFeePerGasWei, BigInteger maxPriorityFeePerGasWei, int gasLimitMarginPercent,
+			BigInteger maxGasLimit) {
 	}
 }

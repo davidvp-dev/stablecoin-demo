@@ -16,7 +16,7 @@ import org.web3j.crypto.WalletUtils;
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
-import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.core.methods.response.EthEstimateGas;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
 import org.web3j.tx.RawTransactionManager;
 
@@ -42,7 +42,11 @@ import tools.jackson.databind.ObjectMapper;
  *    the next attempt looks that hash up on the node before signing anything new.
  * 3. The contract itself rejects a second mint of the same bytes32
  *    (MintOrderAlreadySubmitted), checked with isMintOrderSubmitted() and with a
- *    simulation (eth_call) of every mint before it is sent.
+ *    simulation (eth_estimateGas) of every mint before it is sent.
+ *
+ * The gas limit of each mint is the node's estimate plus a margin, capped by
+ * app.chain.gas.maxGasLimit: a fixed limit breaks when a network reprices
+ * storage (a first mint to a new holder needs ~364k gas on Sepolia, ~102k on Anvil).
  *
  * Failures come in two kinds:
  * - Business: the node rejects the transaction, or mint() would revert (paused,
@@ -186,7 +190,7 @@ public class MintSender {
 	}
 
 	/**
-	 * One attempt: simulate, sign, save the hash, send.
+	 * One attempt: simulate and estimate the gas, sign, save the hash, send.
 	 *
 	 * @return the row with the nonce and hash of the accepted transaction
 	 */
@@ -194,23 +198,28 @@ public class MintSender {
 		String contract = chainProperties.contractAddress();
 		String minter = minterCredentials.getAddress();
 
-		// Simulation: a revert here costs nothing, while a sent transaction that
-		// reverts burns gas and needs the receipt check to be noticed.
-		EthCall simulation = rpc(() -> web3j.ethCall(Transaction.createEthCallTransaction(minter, contract, callData),
-				DefaultBlockParameterName.PENDING).send());
-		if (simulation.hasError()) {
-			String reason = RevertDecoder.describe(simulation.getError().getData());
+		// Simulation: eth_estimateGas runs the call like eth_call, and fails with
+		// the same revert data. A revert here costs nothing, while a sent
+		// transaction that reverts burns gas and needs the receipt check.
+		EthEstimateGas estimate = rpc(() -> web3j.ethEstimateGas(
+				Transaction.createEthCallTransaction(minter, contract, callData)).send());
+		if (estimate.hasError()) {
+			// No revert data: the node refused for another reason (e.g. the minter
+			// has no ETH for gas), so its message says more than "reverted"
+			String data = estimate.getError().getData();
+			String reason = data != null ? RevertDecoder.describe(data) : estimate.getError().getMessage();
 			if (RevertDecoder.MINT_ORDER_ALREADY_SUBMITTED.equals(reason)) {
 				throw new AlreadyMintedException();
 			}
 			throw new MintAttemptException("mint() would revert: " + reason);
 		}
+		ChainProperties.Gas gas = chainProperties.gas();
+		BigInteger gasLimit = gasLimit(estimate.getAmountUsed(), gas.gasLimitMarginPercent(), gas.maxGasLimit());
 
 		BigInteger nonce = rpc(() -> web3j.ethGetTransactionCount(minter, DefaultBlockParameterName.PENDING).send())
 				.getTransactionCount();
-		ChainProperties.Gas gas = chainProperties.gas();
 		RawTransaction transaction = RawTransaction.createTransaction(chainProperties.chainId(), nonce,
-				gas.gasLimit(), contract, BigInteger.ZERO, callData, gas.maxPriorityFeePerGasWei(),
+				gasLimit, contract, BigInteger.ZERO, callData, gas.maxPriorityFeePerGasWei(),
 				gas.maxFeePerGasWei());
 		String signed = transactionManager.sign(transaction);
 		String txHash = Hash.sha3(signed);
@@ -224,6 +233,26 @@ public class MintSender {
 			throw new MintAttemptException("node rejected the transaction: " + response.getError().getMessage());
 		}
 		return sentTransactions.findByOrderId(row.orderId()).orElseThrow();
+	}
+
+	/**
+	 * The node's estimate plus marginPercent, rounded up and capped at maxGasLimit.
+	 * The margin covers state that changes between the estimate and the block
+	 * (for example, another mint making totalSupply non-zero first).
+	 *
+	 * @throws MintAttemptException if the estimate alone is above the cap: the
+	 *                              mint would run out of gas, so it isn't sent
+	 */
+	static BigInteger gasLimit(BigInteger estimate, int marginPercent, BigInteger maxGasLimit)
+			throws MintAttemptException {
+		if (estimate.compareTo(maxGasLimit) > 0) {
+			throw new MintAttemptException("mint() needs " + estimate + " gas, above app.chain.gas.maxGasLimit "
+					+ maxGasLimit);
+		}
+		BigInteger[] scaled = estimate.multiply(BigInteger.valueOf(100L + marginPercent))
+				.divideAndRemainder(BigInteger.valueOf(100));
+		BigInteger withMargin = scaled[1].signum() == 0 ? scaled[0] : scaled[0].add(BigInteger.ONE);
+		return withMargin.min(maxGasLimit);
 	}
 
 	/**

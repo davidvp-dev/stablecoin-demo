@@ -64,7 +64,7 @@ public class Web3jConfig {
 	public ContractGasProvider contractGasProvider(ChainProperties properties) {
 		ChainProperties.Gas gas = properties.gas();
 		return new StaticEIP1559GasProvider(properties.chainId(), gas.maxFeePerGasWei(),
-				gas.maxPriorityFeePerGasWei(), gas.gasLimit());
+				gas.maxPriorityFeePerGasWei(), gas.maxGasLimit());
 	}
 
 	/**
