@@ -29,6 +29,18 @@ export type MintOrderStatus =
   | 'COMPLETED'
   | 'FAILED'
 
+/** How each status reads to the client (the code stays in the tooltip). */
+export const MINT_STATUS_LABEL: Record<MintOrderStatus, string> = {
+  CREATED: 'Awaiting transfer',
+  PAID: 'Euros received',
+  APPROVED: 'Approved',
+  SUBMITTED: 'Minting',
+  COMPLETED: 'Delivered',
+  FAILED: 'Failed',
+  REJECTED: 'Rejected',
+  EXPIRED: 'Expired',
+}
+
 /** States an order never leaves: polling stops there. */
 export const FINAL_MINT_STATUSES: readonly MintOrderStatus[] = ['COMPLETED', 'FAILED', 'REJECTED', 'EXPIRED']
 

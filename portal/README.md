@@ -33,4 +33,5 @@ Open http://localhost:5173. The port is fixed (`strictPort`): core-api's CORS or
 | `src/config.ts` | Network, contract address, core-api URL |
 | `src/api.ts` | core-api client and types, following `core-api/src/main/resources/api-definition.yml` |
 | `src/money.ts` | Euros text → cents, and display of cents and token units (no floats for amounts) |
-| `src/components/` | `WalletPanel`, `WalletVerification`, `Balance`, `MintPanel`, `MintOrderView` |
+| `src/hooks.ts` | Wallet status, the order list (kept in `localStorage` per network and wallet until `GET /orders` exists, Day 6) and its polling |
+| `src/components/` | `TopBar` (network, wallet chip), `ConnectScreen` (Rabby, MetaMask and any EIP-6963 wallet), `WrongNetwork`, `AccountPanel` (balance, verification), `BuyPanel`, `OrderTracker` and `SettlementRail` (the order from bank to Ethereum), `OrdersTable` |

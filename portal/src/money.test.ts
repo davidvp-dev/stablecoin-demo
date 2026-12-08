@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatCents, formatEurd, parseEurosToCents } from './money'
+import { formatCents, formatEurd, formatEurdAmount, parseEurosToCents } from './money'
 
 describe('parseEurosToCents', () => {
   it('reads whole euros and one or two decimals, with dot or comma', () => {
@@ -31,5 +31,15 @@ describe('formatting', () => {
     expect(formatCents(1234).replace(/\s/g, ' ')).toBe('12,34 €')
     expect(formatEurd(250_000_000n)).toBe('250')
     expect(formatEurd(12_345_678n)).toBe('12.345678')
+  })
+})
+
+describe('formatEurdAmount', () => {
+  it('groups thousands and keeps at least two decimals, without rounding', () => {
+    expect(formatEurdAmount(0n)).toBe('0,00')
+    expect(formatEurdAmount(250_000_000n)).toBe('250,00')
+    expect(formatEurdAmount(1_250_500_000n)).toBe('1.250,50')
+    expect(formatEurdAmount(1n)).toBe('0,000001')
+    expect(formatEurdAmount(123_456_789_000_000_000n)).toBe('123.456.789.000,00')
   })
 })
