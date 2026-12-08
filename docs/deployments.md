@@ -22,9 +22,9 @@ Where `EURDemo` is deployed on each network (RF-SC-14). Update this file after e
 
 Each role is held by a different account, as set in `.env` (`MINTER_ADDRESS_ANVIL`, `PAUSER_ADDRESS_ANVIL`, `BLACKLISTER_ADDRESS_ANVIL`). The 2026-11-07 deployment had every role on account #0.
 
-**The Anvil chain is persistent.** Anvil runs with `--state=/home/foundry/state.json` on the `anvil-state` volume (see `docker-compose.yml`): it loads the chain on startup and saves it on exit and every 5 seconds. The contract, balances and block number survive a container restart, `docker compose stop` / `up -d`, and closing the laptop. If the container is killed without a clean exit, at most the last 5 seconds are lost.
+**The Anvil chain is in memory.** Every restart of the `sd-anvil` container (including `docker compose stop` / `up -d` and Docker Desktop restarts) starts an empty chain without the contract. It used to be saved with `--state` / `--state-interval` on a volume, but a write cut halfway (2026-11-29) left a truncated `state.json` that Anvil could no longer load, so that was removed. After an Anvil restart, Postgres still holds the orders and chain-service's checkpoint of the old chain: run `scripts/init-local.sh --clean`, which wipes both and redeploys the contract (same address, `0x5FbDB…`, since it's account #0's first transaction).
 
-The chain only starts empty again after `docker compose down -v`, which deletes the volume (and Postgres's data with it, so both stay consistent). Then the contract has to be deployed again:
+To redeploy by hand instead (only if Postgres is also empty, for example right after `docker compose down -v`):
 
 ```bash
 cd contracts

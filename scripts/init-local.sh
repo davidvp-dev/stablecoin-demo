@@ -131,12 +131,8 @@ wait_for "Postgres healthy" 60 healthy sd-postgres || fail "Postgres not healthy
 wait_for "Kafka healthy"    90 healthy sd-kafka    || fail "Kafka not healthy: docker logs sd-kafka"
 
 if [[ $NETWORK == anvil ]]; then
-  if ! wait_for "Anvil answering on $RPC" 30 cast block-number --rpc-url "$RPC"; then
-    if docker logs --tail 5 sd-anvil 2>&1 | grep -q "failed to parse json file"; then
-      fail "Anvil can't load its state file (truncated). The chain is lost: run with --clean"
-    fi
-    fail "Anvil not answering: docker logs sd-anvil"
-  fi
+  wait_for "Anvil answering on $RPC" 30 cast block-number --rpc-url "$RPC" \
+    || fail "Anvil not answering: docker logs sd-anvil"
 else
   wait_for "Sepolia RPC answering" 20 cast block-number --rpc-url "$RPC" \
     || fail "the Sepolia RPC (RPC_URL_SEPOLIA) doesn't answer"
@@ -163,6 +159,11 @@ lag=$(group_lag core-api)
 info "Checking the EURDemo contract on $NETWORK"
 if [[ $(cast code "$EURD" --rpc-url "$RPC") == 0x ]]; then
   [[ $NETWORK == sepolia ]] && fail "no code at $EURD on Sepolia: deploy it first (docs/deployments.md, with --skip-simulation)"
+  # Anvil keeps its chain in memory: an empty chain with an old checkpoint in chain_db
+  # means Anvil was restarted, and the databases describe a chain that no longer exists
+  checkpoints=$(docker exec sd-postgres sh -c 'psql -U "$POSTGRES_USER" -d chain_db -tAc "SELECT count(*) FROM block_checkpoints"' 2>/dev/null || echo 0)
+  [[ ${checkpoints:-0} -gt 0 ]] \
+    && fail "Anvil restarted with an empty chain, but chain_db still has the old chain's checkpoint: run with --clean"
   info "No code at $EURD: deploying"
   (cd contracts && forge script script/DeployEURDemo.s.sol --rpc-url anvil --broadcast) \
     > "$LOCAL/logs/deploy.log" 2>&1 || fail "deploy failed: see .local/logs/deploy.log"
